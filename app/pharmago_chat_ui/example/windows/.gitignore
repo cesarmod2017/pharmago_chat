@@ -15,3 +15,16 @@ x86/
 *.[Cc]ache
 # but keep track of directories ending in .cache
 !*.[Cc]ache/
+# Kyroon
+.agents
+**/.ai-logs/
+.claude
+.claude-staging
+.codex
+.droid
+.kimi
+.kyroon
+.kyroon-staging
+.opencode
+.qwen
+.tmp

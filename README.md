@@ -27,7 +27,7 @@ pharmago_chat/
 - Entity Framework Core
 - JWT Authentication
 - Serilog (logging)
-- HashiCorp Vault (secrets)
+- Doppler (secrets)
 
 ### Frontend
 - Flutter/Dart
@@ -45,10 +45,12 @@ pharmago_chat/
 
 ### Backend
 
-1. Configure as variaveis de ambiente ou `appsettings.json`:
-   - Connection strings (PostgreSQL, Redis)
-   - JWT secret
-   - Configuracoes de IA
+1. Defina `DOPPLER_TOKEN` (ou `DOPPLER_TOKEN_FG`, que tem prioridade) com o token do `farmago:cloud`, o mesmo do gRPC. O que faltar no Doppler e lido das variaveis de ambiente:
+   - `CHAT_DB_HOST`, `CHAT_DB_PORT` (padrao 5432), `CHAT_DB_NAME`, `CHAT_DB_USER`, `CHAT_DB_PASSWORD`: banco do chat. As chaves `DB_*` sao do banco principal e nao sao usadas aqui
+   - `REDIS_HOST`, `REDIS_PORT`, `REDIS_USER`, `REDIS_PASS`: as mesmas do gRPC (o chat usa o banco 3)
+   - `OPENAI_API_KEY`, `CLAUDE_API_KEY`
+
+   Ao subir, o servico aplica as migrations no banco configurado.
 
 2. Execute as migrations:
 ```bash

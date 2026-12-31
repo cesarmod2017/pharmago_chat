@@ -13,13 +13,12 @@ services:
       - CLAUDE_API_KEY=${CLAUDE_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - REDIS_HOST=redis:6379
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
-      - REDIS_DATABASE=1
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=pharmago_chat
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - REDIS_PASS=${REDIS_PASSWORD:-}
+      - CHAT_DB_HOST=postgres
+      - CHAT_DB_PORT=5432
+      - CHAT_DB_NAME=pharmago_chat
+      - CHAT_DB_USER=postgres
+      - CHAT_DB_PASSWORD=${POSTGRES_PASSWORD:-postgres}
     depends_on:
       postgres:
         condition: service_healthy

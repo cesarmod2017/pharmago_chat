@@ -22,7 +22,8 @@ public static class DatabaseMigrationExtensions
                 var dbContext = services.GetRequiredService<ChatDbContext>();
                 var configuration = services.GetRequiredService<IConfiguration>();
 
-                Console.WriteLine(dbContext.Database.GetConnectionString());
+                var connection = dbContext.Database.GetDbConnection();
+                Console.WriteLine($"Database: {connection.DataSource}/{connection.Database}");
                 Console.WriteLine("Checking pending migrations...");
                 var pendingMigrations = dbContext.Database.GetPendingMigrations();
 

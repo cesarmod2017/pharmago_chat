@@ -1,7 +1,4 @@
-using Newtonsoft.Json.Linq;
-using System.Text.RegularExpressions;
-using Vault;
-using Vault.Client;
+using Npgsql;
 
 namespace PharmaGo.Chat.Grpc.Configurations;
 
@@ -12,141 +9,6 @@ public class ChatSettings
     public PostgresSettings Postgres { get; set; } = new();
     public EmbeddingSettings Embedding { get; set; } = new();
     public SessionSettings Session { get; set; } = new();
-
-    /// <summary>
-    /// Loads configuration values from HashiCorp Vault based on ENVIRONMENT variable.
-    /// Values with ${VARIABLE_NAME} placeholders in appsettings.json will be replaced with Vault secrets.
-    /// </summary>
-    public void LoadEnvironmentVault()
-    {
-        LoadEnvironmentFromKeyVault(this);
-    }
-
-    private void LoadEnvironmentFromKeyVault(object obj)
-    {
-        try
-        {
-            var vaultUrl = Environment.GetEnvironmentVariable("VAULT_URL") ?? "https://vault.modspace.com.br";
-            var config = new VaultConfiguration(vaultUrl);
-            var vaultClient = new VaultClient(config);
-            vaultClient.SetToken("hvs.Nm4Uq1jz0rqizxkl2rngbiGy");
-
-            var environment = Environment.GetEnvironmentVariable("ENVIRONMENT");
-
-            // If ENVIRONMENT is not defined, use 'local' as default
-            if (string.IsNullOrEmpty(environment))
-            {
-                environment = "local";
-                Console.WriteLine("[VAULT] ENVIRONMENT variable not defined. Using 'local' as default in ChatSettings.");
-            }
-
-            Console.WriteLine($"[VAULT] Loading secrets for environment: {environment}");
-
-            // Read secret from KV v2
-            var resp = vaultClient.Secrets.KvV2Read($"pharmago-chat-{environment.ToLower()}", "kv");
-
-            // Store Vault data as Dictionary for lookup
-            Dictionary<string, object>? vaultData = null;
-            if (resp.Data.Data != null)
-            {
-                var jObject = JObject.FromObject(resp.Data.Data);
-                vaultData = jObject.ToObject<Dictionary<string, object>>();
-            }
-
-            if (vaultData == null)
-            {
-                Console.WriteLine("[VAULT] No data found in Vault secret.");
-                return;
-            }
-
-            Console.WriteLine($"[VAULT] Found {vaultData.Count} keys in Vault.");
-
-            // Iterate over object properties
-            ProcessObjectProperties(obj, vaultData);
-
-            Console.WriteLine("[VAULT] Configuration loaded successfully from Vault.");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[VAULT] Error accessing Vault in ChatSettings: {ex.Message}");
-            Console.WriteLine("[VAULT] Continuing without Vault configurations...");
-            // Don't propagate exception to allow application to continue
-        }
-    }
-
-    /// <summary>
-    /// Substitutes all ${VARIABLE} placeholders in the input string with values from Vault.
-    /// Supports multiple placeholders in a single string (e.g., ConnectionStrings).
-    /// </summary>
-    private static string SubstituteEnvironmentVariables(string input, Dictionary<string, object> vaultData)
-    {
-        if (string.IsNullOrEmpty(input) || !input.Contains("${"))
-        {
-            return input;
-        }
-
-        return Regex.Replace(input, @"\$\{([^}]+)\}", match =>
-        {
-            string envVarName = match.Groups[1].Value;
-
-            // Look up value in Vault
-            if (vaultData.TryGetValue(envVarName, out var vaultValue))
-            {
-                return vaultValue?.ToString() ?? string.Empty;
-            }
-            else
-            {
-                Console.WriteLine($"[VAULT] Value not found in Vault for key: {envVarName}");
-                return match.Value; // Keep original placeholder if not found
-            }
-        });
-    }
-
-    private void ProcessObjectProperties(object obj, Dictionary<string, object> vaultData)
-    {
-        foreach (var prop in obj.GetType().GetProperties())
-        {
-            if (prop.PropertyType == typeof(string))
-            {
-                var value = prop.GetValue(obj) as string;
-                if (value != null && value.Contains("${"))
-                {
-                    // Use Regex to replace all ${VARIABLE} placeholders in the string
-                    var substitutedValue = SubstituteEnvironmentVariables(value, vaultData);
-                    prop.SetValue(obj, substitutedValue);
-                }
-            }
-            else if (prop.PropertyType == typeof(int))
-            {
-                // Handle int properties that might need Vault values
-                // These are typically not from Vault, but from appsettings
-            }
-            else if (prop.PropertyType.IsClass && prop.PropertyType != typeof(string) && !prop.PropertyType.IsGenericType)
-            {
-                // Recursively process nested objects
-                var nestedObj = prop.GetValue(obj);
-                if (nestedObj != null)
-                {
-                    ProcessObjectProperties(nestedObj, vaultData);
-                }
-            }
-            else if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(Dictionary<,>))
-            {
-                // Handle Dictionary properties like OpenAI.Models
-                var dict = prop.GetValue(obj);
-                if (dict is Dictionary<string, string> stringDict)
-                {
-                    foreach (var kvp in stringDict.ToList())
-                    {
-                        if (kvp.Value.Contains("${"))
-                        {
-                            stringDict[kvp.Key] = SubstituteEnvironmentVariables(kvp.Value, vaultData);
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 public class AISettings
@@ -158,7 +20,7 @@ public class AISettings
 
 public class ClaudeSettings
 {
-    public string ApiKey { get; set; } = string.Empty;
+    public string? ApiKey { get; set; }
     public string ApiUrl { get; set; } = "https://api.anthropic.com/v1/messages";
     public string Model { get; set; } = "claude-sonnet-4-20250514";
     public int MaxTokens { get; set; } = 4096;
@@ -168,7 +30,7 @@ public class ClaudeSettings
 
 public class OpenAISettings
 {
-    public string ApiKey { get; set; } = string.Empty;
+    public string? ApiKey { get; set; }
     public string ApiUrl { get; set; } = "https://api.openai.com/v1/chat/completions";
     public Dictionary<string, string> Models { get; set; } = new()
     {
@@ -182,8 +44,13 @@ public class OpenAISettings
 
 public class RedisSettings
 {
-    public string Host { get; set; } = "localhost:6379";
-    public string Password { get; set; } = string.Empty;
+    /// <summary>Host, com ou sem a porta (<c>redis:6379</c>). Para conectar, use <see cref="GetEndpoint"/>.</summary>
+    public string? Host { get; set; } = "localhost:6379";
+    /// <summary>Opcional: usada quando <see cref="Host"/> vem sem a porta.</summary>
+    public string? Port { get; set; }
+    /// <summary>Usuário do Redis (ACL). Vazio = autentica só com a senha.</summary>
+    public string? User { get; set; }
+    public string? Password { get; set; }
     public int Database { get; set; } = 0;
     public int ConnectTimeout { get; set; } = 30000;
     public int SyncTimeout { get; set; } = 30000;
@@ -191,14 +58,38 @@ public class RedisSettings
     public bool AllowAdmin { get; set; } = true;
     public int SessionExpirationMinutes { get; set; } = 60;
     public int HistoryExpirationHours { get; set; } = 24;
+
+    public string GetEndpoint()
+    {
+        if (string.IsNullOrWhiteSpace(Host))
+            return "localhost:6379";
+        return Host.Contains(':') || string.IsNullOrWhiteSpace(Port) ? Host.Trim() : $"{Host.Trim()}:{Port.Trim()}";
+    }
 }
 
 public class PostgresSettings
 {
-    public string ConnectionString { get; set; } = string.Empty;
+    public string? Host { get; set; }
+    public string? Port { get; set; }
+    public string? Database { get; set; }
+    public string? User { get; set; }
+    public string? Password { get; set; }
+    /// <summary>Pool e tempos limite. Endereço e senha ficam nos campos acima.</summary>
+    public string Options { get; set; } = string.Empty;
     public int MaxPoolSize { get; set; } = 30;
     public int MinPoolSize { get; set; } = 5;
     public int CommandTimeout { get; set; } = 120;
+
+    /// <remarks>Montada campo a campo: uma senha com <c>;</c> ou <c>=</c> não quebra a conexão.</remarks>
+    public string GetConnectionString()
+        => new NpgsqlConnectionStringBuilder(Options)
+        {
+            Host = Host?.Trim(),
+            Port = int.TryParse(Port, out var port) ? port : NpgsqlConnection.DefaultPort,
+            Database = Database?.Trim(),
+            Username = User?.Trim(),
+            Password = Password
+        }.ConnectionString;
 }
 
 public class EmbeddingSettings

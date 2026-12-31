@@ -20,9 +20,25 @@ var builder = WebApplication.CreateBuilder(args);
 // ============================================================================
 var chatSettings = builder.Configuration.GetSection("ChatSettings").Get<ChatSettings>() ?? new ChatSettings();
 
-// Load configuration from HashiCorp Vault based on ENVIRONMENT variable
-Console.WriteLine("[CONFIG] Loading configuration from Vault...");
-chatSettings.LoadEnvironmentVault();
+DopplerSettings.Fill(chatSettings);
+
+// "dotnet ef" também executa este arquivo, e criar uma migração não precisa de banco nem de Redis
+if (!EF.IsDesignTime)
+{
+    DopplerSettings.EnsureConfigured(
+        ("CHAT_DB_HOST", chatSettings.Postgres.Host),
+        ("CHAT_DB_NAME", chatSettings.Postgres.Database),
+        ("CHAT_DB_USER", chatSettings.Postgres.User),
+        ("CHAT_DB_PASSWORD", chatSettings.Postgres.Password),
+        ("REDIS_HOST", chatSettings.Redis.Host));
+
+    if (string.IsNullOrWhiteSpace(chatSettings.AI.OpenAI.ApiKey))
+        Console.WriteLine("[CONFIG] OPENAI_API_KEY não foi definida: os modelos GPT e a busca em documentos vão falhar.");
+    if (string.IsNullOrWhiteSpace(chatSettings.AI.Claude.ApiKey))
+        Console.WriteLine("[CONFIG] CLAUDE_API_KEY não foi definida: os modelos Claude vão falhar.");
+}
+
+var postgresConnectionString = chatSettings.Postgres.GetConnectionString();
 
 builder.Services.AddSingleton(chatSettings);
 
@@ -35,7 +51,7 @@ builder.Services.AddSingleton(chatSettings);
 Console.WriteLine("[CONFIG] Configuring PostgreSQL with pgVector...");
 builder.Services.AddDbContext<ChatDbContext>(options =>
 {
-    options.UseNpgsql(chatSettings.Postgres.ConnectionString, npgsqlOptions =>
+    options.UseNpgsql(postgresConnectionString, npgsqlOptions =>
     {
         npgsqlOptions.UseVector();
         npgsqlOptions.CommandTimeout(chatSettings.Postgres.CommandTimeout);
@@ -50,9 +66,10 @@ builder.Services.AddDbContext<ChatDbContext>(options =>
 // Redis
 // ============================================================================
 Console.WriteLine("[CONFIG] Configuring Redis...");
-Console.WriteLine($"[REDIS] Host: {chatSettings.Redis.Host}");
+Console.WriteLine($"[REDIS] Host: {chatSettings.Redis.GetEndpoint()}");
 
-var redisConfig = ConfigurationOptions.Parse(chatSettings.Redis.Host);
+var redisConfig = ConfigurationOptions.Parse(chatSettings.Redis.GetEndpoint());
+redisConfig.User = string.IsNullOrWhiteSpace(chatSettings.Redis.User) ? null : chatSettings.Redis.User.Trim();
 redisConfig.Password = chatSettings.Redis.Password;
 redisConfig.DefaultDatabase = chatSettings.Redis.Database;
 redisConfig.ConnectTimeout = chatSettings.Redis.ConnectTimeout;
@@ -150,8 +167,8 @@ builder.Services.AddCors(options =>
 // Health Checks
 // ============================================================================
 builder.Services.AddHealthChecks()
-    .AddNpgSql(chatSettings.Postgres.ConnectionString, name: "postgres")
-    .AddRedis(chatSettings.Redis.Host, name: "redis");
+    .AddNpgSql(postgresConnectionString, name: "postgres")
+    .AddRedis(sp => sp.GetRequiredService<IConnectionMultiplexer>(), name: "redis");
 
 // ============================================================================
 // Kestrel Configuration (compatível com PharmaGo.Grpc)
